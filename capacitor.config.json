@@ -1,0 +1,6 @@
+{
+  "appId": "com.battleisland.game",
+  "appName": "BATTLE ISLAND",
+  "webDir": "www",
+  "bundledWebRuntime": false
+}
