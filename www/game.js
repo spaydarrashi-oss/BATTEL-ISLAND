@@ -3,15 +3,17 @@
   if (!app) return;
 
   app.innerHTML = `
-    <div id="hud">
-      <div>HP: <span id="hpVal">100</span></div>
-      <div>Alive: <span id="aliveVal">6</span></div>
-      <div>Kills: <span id="killVal">0</span></div>
-      <button id="restartBtn" type="button">Restart</button>
+    <div id="hud" style="position:fixed;top:12px;left:12px;right:12px;display:flex;gap:8px;align-items:center;z-index:20;font-weight:700;font-size:13px;flex-wrap:wrap;">
+      <div style="background:rgba(15,23,42,0.82);padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.18);">HP: <span id="hpVal">100</span></div>
+      <div style="background:rgba(15,23,42,0.82);padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.18);">Alive: <span id="aliveVal">6</span></div>
+      <div style="background:rgba(15,23,42,0.82);padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,0.18);">Kills: <span id="killVal">0</span></div>
+      <button id="restartBtn" type="button" style="margin-left:auto;padding:6px 12px;border-radius:8px;border:none;background:#38bdf8;color:#0f172a;font-weight:800;">Restart</button>
     </div>
-    <canvas id="gameCanvas"></canvas>
-    <div id="stickBase"><div id="stickKnob"></div></div>
-    <button id="fireBtn" type="button">FIRE</button>
+    <canvas id="gameCanvas" style="display:block;width:100vw;height:100vh;"></canvas>
+    <div id="stickBase" style="position:fixed;left:24px;bottom:28px;width:124px;height:124px;border-radius:50%;background:rgba(255,255,255,0.14);border:2px solid rgba(255,255,255,0.35);display:flex;align-items:center;justify-content:center;z-index:20;touch-action:none;">
+      <div id="stickKnob" style="width:52px;height:52px;border-radius:50%;background:rgba(56,189,248,0.9);"></div>
+    </div>
+    <button id="fireBtn" type="button" style="position:fixed;right:28px;bottom:38px;width:94px;height:94px;border-radius:50%;border:none;background:#ef4444;color:#fff;font-size:18px;font-weight:800;z-index:20;touch-action:none;">FIRE</button>
   `;
 
   const canvas = document.getElementById("gameCanvas");
@@ -38,15 +40,25 @@
 
   let state;
   function initGame() {
+    const zone = {
+      x: WORLD_SIZE / 2,
+      y: WORLD_SIZE / 2,
+      radius: 950,
+      minRadius: 160,
+      shrinkSpeed: 6,
+    };
+
     const bots = [];
     for (let i = 0; i < 5; i++) {
+      const ang = (i / 5) * Math.PI * 2;
+      const dist = 180 + Math.random() * 220;
       bots.push({
-        x: 350 + Math.random() * (WORLD_SIZE - 700),
-        y: 350 + Math.random() * (WORLD_SIZE - 700),
+        x: zone.x + Math.cos(ang) * dist,
+        y: zone.y + Math.sin(ang) * dist,
         r: 18,
         hp: 100,
-        speed: 115,
-        cooldown: 0.6 + Math.random() * 0.8,
+        speed: 110,
+        cooldown: 0.7 + Math.random() * 0.8,
         dir: Math.random() * Math.PI * 2,
         turnTimer: 1 + Math.random() * 2,
       });
@@ -56,19 +68,13 @@
       over: false,
       victory: false,
       kills: 0,
-      zone: {
-        x: WORLD_SIZE / 2,
-        y: WORLD_SIZE / 2,
-        radius: 820,
-        minRadius: 140,
-        shrinkSpeed: 8,
-      },
+      zone,
       player: {
-        x: WORLD_SIZE / 2,
-        y: WORLD_SIZE / 2 + 220,
+        x: zone.x,
+        y: zone.y + 80,
         r: 18,
         hp: 100,
-        speed: 210,
+        speed: 220,
         aimAngle: -Math.PI / 2,
         cooldown: 0,
       },
@@ -103,10 +109,7 @@
     const t = e.changedTouches[0];
     stickId = t.identifier;
     const rect = stickBase.getBoundingClientRect();
-    stickCenter = {
-      x: rect.left + rect.width / 2,
-      y: rect.top + rect.height / 2,
-    };
+    stickCenter = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
     updateStick(t.clientX, t.clientY);
   }, { passive: false });
 
@@ -133,16 +136,13 @@
   window.addEventListener("touchcancel", resetStick);
 
   // Fire button
-  fireBtn.addEventListener("touchstart", (e) => {
-    e.preventDefault();
-    state.firing = true;
-  }, { passive: false });
+  fireBtn.addEventListener("touchstart", (e) => { e.preventDefault(); state.firing = true; }, { passive: false });
   fireBtn.addEventListener("touchend", () => { state.firing = false; });
   fireBtn.addEventListener("touchcancel", () => { state.firing = false; });
   fireBtn.addEventListener("mousedown", () => { state.firing = true; });
   window.addEventListener("mouseup", () => { state.firing = false; });
 
-  // Keyboard fallback (desktop/emulator testing)
+  // Keyboard fallback
   const keys = {};
   window.addEventListener("keydown", (e) => { keys[e.key.toLowerCase()] = true; });
   window.addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
@@ -185,15 +185,11 @@
     p.x = Math.max(p.r, Math.min(WORLD_SIZE - p.r, p.x + mx * p.speed * dt));
     p.y = Math.max(p.r, Math.min(WORLD_SIZE - p.r, p.y + my * p.speed * dt));
 
-    // Nearest bot auto-aim
     let nearest = null;
-    let bestDist = 520;
+    let bestDist = 540;
     for (const b of state.bots) {
       const d = Math.hypot(b.x - p.x, b.y - p.y);
-      if (d < bestDist) {
-        bestDist = d;
-        nearest = b;
-      }
+      if (d < bestDist) { bestDist = d; nearest = b; }
     }
     if (nearest) {
       p.aimAngle = Math.atan2(nearest.y - p.y, nearest.x - p.x);
@@ -207,21 +203,14 @@
       p.cooldown = 0.22;
     }
 
-    // Zone shrink
     if (state.zone.radius > state.zone.minRadius) {
-      state.zone.radius = Math.max(
-        state.zone.minRadius,
-        state.zone.radius - state.zone.shrinkSpeed * dt
-      );
+      state.zone.radius = Math.max(state.zone.minRadius, state.zone.radius - state.zone.shrinkSpeed * dt);
     }
 
-    // Zone damage
-    const distFromZone = Math.hypot(p.x - state.zone.x, p.y - state.zone.y);
-    if (distFromZone > state.zone.radius) {
-      p.hp -= 10 * dt;
+    if (Math.hypot(p.x - state.zone.x, p.y - state.zone.y) > state.zone.radius) {
+      p.hp -= 8 * dt;
     }
 
-    // Bots AI
     for (let i = state.bots.length - 1; i >= 0; i--) {
       const b = state.bots[i];
       b.turnTimer -= dt;
@@ -237,20 +226,18 @@
       if (dPlayer < 420 && b.cooldown <= 0) {
         const ang = Math.atan2(p.y - b.y, p.x - b.x) + (Math.random() - 0.5) * 0.25;
         shoot(b.x, b.y, ang, false);
-        b.cooldown = 1.0 + Math.random() * 0.7;
+        b.cooldown = 1.1 + Math.random() * 0.8;
       }
 
       if (Math.hypot(b.x - state.zone.x, b.y - state.zone.y) > state.zone.radius) {
-        b.hp -= 12 * dt;
+        b.hp -= 10 * dt;
       }
-
       if (b.hp <= 0) {
         state.bots.splice(i, 1);
         state.kills += 1;
       }
     }
 
-    // Bullets
     for (let i = state.bullets.length - 1; i >= 0; i--) {
       const bl = state.bullets[i];
       bl.x += bl.vx * dt;
@@ -260,32 +247,16 @@
       let hit = false;
       if (bl.fromPlayer) {
         for (const b of state.bots) {
-          if (Math.hypot(bl.x - b.x, bl.y - b.y) < b.r + 5) {
-            b.hp -= 34;
-            hit = true;
-            break;
-          }
+          if (Math.hypot(bl.x - b.x, bl.y - b.y) < b.r + 5) { b.hp -= 34; hit = true; break; }
         }
-      } else {
-        if (Math.hypot(bl.x - p.x, bl.y - p.y) < p.r + 5) {
-          p.hp -= 14;
-          hit = true;
-        }
+      } else if (Math.hypot(bl.x - p.x, bl.y - p.y) < p.r + 5) {
+        p.hp -= 12; hit = true;
       }
-
-      if (hit || bl.life <= 0) {
-        state.bullets.splice(i, 1);
-      }
+      if (hit || bl.life <= 0) state.bullets.splice(i, 1);
     }
 
-    if (p.hp <= 0) {
-      p.hp = 0;
-      state.over = true;
-      state.victory = false;
-    } else if (state.bots.length === 0) {
-      state.over = true;
-      state.victory = true;
-    }
+    if (p.hp <= 0) { p.hp = 0; state.over = true; state.victory = false; }
+    else if (state.bots.length === 0) { state.over = true; state.victory = true; }
 
     hpEl.textContent = Math.ceil(p.hp);
     aliveEl.textContent = state.bots.length + (p.hp > 0 ? 1 : 0);
@@ -305,8 +276,7 @@
     ctx.save();
     ctx.translate(-camX, -camY);
 
-    // Grid
-    ctx.strokeStyle = "rgba(255,255,255,0.06)";
+    ctx.strokeStyle = "rgba(255,255,255,0.08)";
     ctx.lineWidth = 1;
     for (let x = 0; x <= WORLD_SIZE; x += 100) {
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, WORLD_SIZE); ctx.stroke();
@@ -315,9 +285,9 @@
       ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WORLD_SIZE, y); ctx.stroke();
     }
 
-    // Safe zone
+    // Safe zone ring
     ctx.strokeStyle = "#38bdf8";
-    ctx.lineWidth = 4;
+    ctx.lineWidth = 5;
     ctx.beginPath();
     ctx.arc(state.zone.x, state.zone.y, state.zone.radius, 0, Math.PI * 2);
     ctx.stroke();
@@ -350,11 +320,28 @@
 
     ctx.restore();
 
+    // Zone direction indicator if outside
+    const distZone = Math.hypot(p.x - state.zone.x, p.y - state.zone.y);
+    if (distZone > state.zone.radius) {
+      const ang = Math.atan2(state.zone.y - p.y, state.zone.x - p.x);
+      ctx.save();
+      ctx.translate(w / 2, 95);
+      ctx.rotate(ang);
+      ctx.fillStyle = "#38bdf8";
+      ctx.beginPath();
+      ctx.moveTo(18, 0);
+      ctx.lineTo(-10, -10);
+      ctx.lineTo(-10, 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
+
     if (state.over) {
-      ctx.fillStyle = "rgba(2, 6, 23, 0.72)";
+      ctx.fillStyle = "rgba(2, 6, 23, 0.75)";
       ctx.fillRect(0, 0, w, h);
       ctx.fillStyle = "#f8fafc";
-      ctx.font = "bold 36px system-ui, sans-serif";
+      ctx.font = "bold 34px system-ui, sans-serif";
       ctx.textAlign = "center";
       ctx.fillText(state.victory ? "BOOYAH! VICTORY" : "ELIMINATED", w / 2, h / 2 - 10);
       ctx.font = "18px system-ui, sans-serif";
