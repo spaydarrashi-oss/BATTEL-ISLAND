@@ -17,11 +17,11 @@
 
     <!-- Center Aim Crosshair + 4X Scope Ring -->
     <div id="crosshair" style="position:fixed;left:50%;top:50%;width:32px;height:32px;transform:translate(-50%,-50%);pointer-events:none;z-index:22;border-radius:50%;border:1px solid transparent;transition:all 0.15s;">
-      <div style="position:absolute;left:50%;top:0;width:2px;height:8px;margin-left:-1px;background:#fef08a;"></div>
-      <div style="position:absolute;left:50%;bottom:0;width:2px;height:8px;margin-left:-1px;background:#fef08a;"></div>
-      <div style="position:absolute;top:50%;left:0;width:8px;height:2px;margin-top:-1px;background:#fef08a;"></div>
-      <div style="position:absolute;top:50%;right:0;width:8px;height:2px;margin-top:-1px;background:#fef08a;"></div>
-      <div style="position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:50%;background:#ef4444;"></div>
+      <div class="ch-bar" style="position:absolute;left:50%;top:0;width:2px;height:8px;margin-left:-1px;background:#fef08a;"></div>
+      <div class="ch-bar" style="position:absolute;left:50%;bottom:0;width:2px;height:8px;margin-left:-1px;background:#fef08a;"></div>
+      <div class="ch-bar" style="position:absolute;top:50%;left:0;width:8px;height:2px;margin-top:-1px;background:#fef08a;"></div>
+      <div class="ch-bar" style="position:absolute;top:50%;right:0;width:8px;height:2px;margin-top:-1px;background:#fef08a;"></div>
+      <div id="chDot" style="position:absolute;left:50%;top:50%;width:6px;height:6px;margin:-3px 0 0 -3px;border-radius:50%;background:#ef4444;"></div>
     </div>
 
     <!-- Health Bar -->
@@ -56,6 +56,8 @@
 
   const wrap = document.getElementById("canvasWrap");
   const crosshair = document.getElementById("crosshair");
+  const chBars = Array.from(document.querySelectorAll(".ch-bar"));
+  const chDot = document.getElementById("chDot");
   const hpEl = document.getElementById("hpVal");
   const hpBar = document.getElementById("hpBar");
   const aliveEl = document.getElementById("aliveVal");
@@ -221,12 +223,15 @@
     toastTimer = 1.8;
   }
 
-  function applyScopeUI() {
+  function applyScopeUI(locked = false) {
     const sc = SCOPES[state.scopeIndex];
     scopeBtn.textContent = `SCOPE: ${sc.label}`;
     crosshair.style.width = `${sc.size}px`;
     crosshair.style.height = `${sc.size}px`;
-    crosshair.style.border = sc.border;
+    crosshair.style.border = locked ? "2px solid #ef4444" : sc.border;
+    const barColor = locked ? "#ef4444" : "#fef08a";
+    chBars.forEach((b) => { b.style.background = barColor; });
+    chDot.style.background = locked ? "#22c55e" : "#ef4444";
   }
 
   let playerMesh, chuteMesh, mateMesh, state;
@@ -308,7 +313,7 @@
 
     camera.fov = SCOPES[0].fov;
     camera.updateProjectionMatrix();
-    applyScopeUI();
+    applyScopeUI(false);
     gunBtn.textContent = "GUN: PISTOL";
     statusBadge.textContent = "DROP";
     overlay.style.display = "none";
@@ -340,7 +345,7 @@
     if (now - lastScopeToggle < 220) return;
     lastScopeToggle = now;
     state.scopeIndex = (state.scopeIndex + 1) % SCOPES.length;
-    applyScopeUI();
+    applyScopeUI(false);
     showToast(`Scope: ${SCOPES[state.scopeIndex].label}`);
   }
   scopeBtn.addEventListener("touchstart", toggleScope, { passive: false });
@@ -444,6 +449,22 @@
       camera.updateProjectionMatrix();
     }
 
+    // 4X Scope: find nearest enemy bot to zoom & lock onto
+    let focusBot = null;
+    if (state.scopeIndex === 2 && !state.dropping && !state.over && state.bots.length > 0) {
+      let best = 55;
+      for (const b of state.bots) {
+        const d = playerMesh.position.distanceTo(b.mesh.position);
+        if (d < best) { best = d; focusBot = b; }
+      }
+      if (focusBot) {
+        const dx = focusBot.mesh.position.x - playerMesh.position.x;
+        const dz = focusBot.mesh.position.z - playerMesh.position.z;
+        state.yaw = Math.atan2(-dx, -dz);
+      }
+    }
+    applyScopeUI(Boolean(focusBot));
+
     if (!state.over) {
       // Parachute drop
       if (state.dropping) {
@@ -475,11 +496,13 @@
         playerMesh.userData.rightLeg.rotation.x = -sw;
       }
 
-      // Fixed aim direction (camera forward)
-      const aimDir = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw)).normalize();
+      // Aim direction (locked onto 4X bot if found, else camera forward)
+      const aimDir = focusBot
+        ? new THREE.Vector3(focusBot.mesh.position.x - playerMesh.position.x, 0, focusBot.mesh.position.z - playerMesh.position.z).normalize()
+        : new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw)).normalize();
       playerMesh.rotation.y = Math.atan2(aimDir.x, aimDir.z);
 
-      // Ground loot pickup (wider radius for easy looting)
+      // Ground loot pickup
       if (!state.dropping) {
         for (const p of state.pickups) {
           if (!p.active) continue;
@@ -616,17 +639,23 @@
       killEl.textContent = state.kills;
     }
 
-    // Camera over-shoulder third-person
-    const distBack = state.scopeIndex === 2 ? 6.0 : (state.scopeIndex === 1 ? 8.5 : 11.2);
+    // Hide own soldier in 4X scope so head doesn't block view
+    playerMesh.visible = state.scopeIndex !== 2;
+
+    // Camera over-shoulder third-person (or 4X enemy zoom)
+    const distBack = state.scopeIndex === 2 ? 2.6 : (state.scopeIndex === 1 ? 8.5 : 11.2);
     const camX = playerMesh.position.x + Math.sin(state.yaw) * distBack * Math.cos(state.camPitch);
     const camZ = playerMesh.position.z + Math.cos(state.yaw) * distBack * Math.cos(state.camPitch);
-    const camY = playerMesh.position.y + 2.3 + distBack * Math.sin(state.camPitch);
-    camera.position.lerp(new THREE.Vector3(camX, camY, camZ), 0.16);
-    const lookTarget = new THREE.Vector3(
-      playerMesh.position.x - Math.sin(state.yaw) * 4,
-      playerMesh.position.y + 1.65,
-      playerMesh.position.z - Math.cos(state.yaw) * 4
-    );
+    const camY = playerMesh.position.y + (state.scopeIndex === 2 ? 1.85 : 2.3) + distBack * Math.sin(state.camPitch);
+    camera.position.lerp(new THREE.Vector3(camX, camY, camZ), 0.18);
+
+    const lookTarget = focusBot
+      ? new THREE.Vector3(focusBot.mesh.position.x, 1.55, focusBot.mesh.position.z)
+      : new THREE.Vector3(
+          playerMesh.position.x - Math.sin(state.yaw) * 4,
+          playerMesh.position.y + 1.65,
+          playerMesh.position.z - Math.cos(state.yaw) * 4
+        );
     camera.lookAt(lookTarget);
 
     renderer.render(scene, camera);
