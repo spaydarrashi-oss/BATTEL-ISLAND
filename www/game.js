@@ -15,13 +15,13 @@
       <button id="restartBtn" type="button" style="margin-left:auto;padding:5px 10px;border-radius:8px;border:none;background:#38bdf8;color:#0f172a;font-weight:800;font-size:12px;">Restart</button>
     </div>
 
-    <!-- Center Aim Crosshair -->
-    <div id="crosshair" style="position:fixed;left:50%;top:50%;width:28px;height:28px;transform:translate(-50%,-50%);pointer-events:none;z-index:22;">
-      <div style="position:absolute;left:13px;top:0;width:2px;height:8px;background:#fef08a;"></div>
-      <div style="position:absolute;left:13px;bottom:0;width:2px;height:8px;background:#fef08a;"></div>
-      <div style="position:absolute;top:13px;left:0;width:8px;height:2px;background:#fef08a;"></div>
-      <div style="position:absolute;top:13px;right:0;width:8px;height:2px;background:#fef08a;"></div>
-      <div style="position:absolute;left:12px;top:12px;width:4px;height:4px;border-radius:50%;background:#ef4444;"></div>
+    <!-- Center Aim Crosshair + 4X Scope Ring -->
+    <div id="crosshair" style="position:fixed;left:50%;top:50%;width:32px;height:32px;transform:translate(-50%,-50%);pointer-events:none;z-index:22;border-radius:50%;border:1px solid transparent;transition:all 0.15s;">
+      <div style="position:absolute;left:50%;top:0;width:2px;height:8px;margin-left:-1px;background:#fef08a;"></div>
+      <div style="position:absolute;left:50%;bottom:0;width:2px;height:8px;margin-left:-1px;background:#fef08a;"></div>
+      <div style="position:absolute;top:50%;left:0;width:8px;height:2px;margin-top:-1px;background:#fef08a;"></div>
+      <div style="position:absolute;top:50%;right:0;width:8px;height:2px;margin-top:-1px;background:#fef08a;"></div>
+      <div style="position:absolute;left:50%;top:50%;width:5px;height:5px;margin:-2.5px 0 0 -2.5px;border-radius:50%;background:#ef4444;"></div>
     </div>
 
     <!-- Health Bar -->
@@ -49,12 +49,13 @@
     </div>
 
     <!-- Gun & Scope Controls -->
-    <button id="gunBtn" type="button" style="position:fixed;right:24px;bottom:188px;padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.25);background:rgba(15,23,42,0.9);color:#fde047;font-size:12px;font-weight:800;z-index:22;">GUN: PISTOL</button>
-    <button id="scopeBtn" type="button" style="position:fixed;right:24px;bottom:146px;padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.25);background:rgba(15,23,42,0.9);color:#7dd3fc;font-size:12px;font-weight:800;z-index:22;">SCOPE: 1X</button>
+    <button id="gunBtn" type="button" style="position:fixed;right:24px;bottom:188px;padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.25);background:rgba(15,23,42,0.9);color:#fde047;font-size:12px;font-weight:800;z-index:22;touch-action:none;">GUN: PISTOL</button>
+    <button id="scopeBtn" type="button" style="position:fixed;right:24px;bottom:146px;padding:8px 12px;border-radius:10px;border:1px solid rgba(255,255,255,0.25);background:rgba(15,23,42,0.9);color:#7dd3fc;font-size:12px;font-weight:800;z-index:22;touch-action:none;">SCOPE: 1X</button>
     <button id="fireBtn" type="button" style="position:fixed;right:24px;bottom:38px;width:90px;height:90px;border-radius:50%;border:none;background:#ef4444;color:#fff;font-size:17px;font-weight:800;z-index:22;touch-action:none;box-shadow:0 6px 20px rgba(239,68,68,0.45);">FIRE</button>
   `;
 
   const wrap = document.getElementById("canvasWrap");
+  const crosshair = document.getElementById("crosshair");
   const hpEl = document.getElementById("hpVal");
   const hpBar = document.getElementById("hpBar");
   const aliveEl = document.getElementById("aliveVal");
@@ -78,9 +79,9 @@
     RIFLE: { rate: 0.14, dmg: 22, pellets: 1, spread: 0.025, speed: 54, color: 0x38bdf8 },
   };
   const SCOPES = [
-    { label: "1X", fov: 62 },
-    { label: "2X", fov: 44 },
-    { label: "4X", fov: 28 },
+    { label: "1X", fov: 62, size: 32, border: "1px solid transparent" },
+    { label: "2X", fov: 42, size: 52, border: "1px dashed rgba(125,211,252,0.75)" },
+    { label: "4X", fov: 22, size: 96, border: "2px solid rgba(250,204,21,0.9)" },
   ];
 
   // Scene & Renderer
@@ -220,6 +221,14 @@
     toastTimer = 1.8;
   }
 
+  function applyScopeUI() {
+    const sc = SCOPES[state.scopeIndex];
+    scopeBtn.textContent = `SCOPE: ${sc.label}`;
+    crosshair.style.width = `${sc.size}px`;
+    crosshair.style.height = `${sc.size}px`;
+    crosshair.style.border = sc.border;
+  }
+
   let playerMesh, chuteMesh, mateMesh, state;
   function initGame() {
     if (playerMesh) scene.remove(playerMesh);
@@ -299,31 +308,43 @@
 
     camera.fov = SCOPES[0].fov;
     camera.updateProjectionMatrix();
+    applyScopeUI();
     gunBtn.textContent = "GUN: PISTOL";
-    scopeBtn.textContent = "SCOPE: 1X";
     statusBadge.textContent = "DROP";
     overlay.style.display = "none";
     showToast("Parachute landing... zameen par guns loot karein!");
   }
   initGame();
 
-  // Gun swap
-  gunBtn.addEventListener("click", () => {
+  // Gun swap (touch + click)
+  let lastGunToggle = 0;
+  function toggleGun(e) {
+    if (e) e.preventDefault();
+    const now = performance.now();
+    if (now - lastGunToggle < 220) return;
+    lastGunToggle = now;
     if (!state.inventory.length) return;
     state.gunIndex = (state.gunIndex + 1) % state.inventory.length;
     const g = state.inventory[state.gunIndex];
     gunBtn.textContent = `GUN: ${g}`;
     showToast(`Equipped ${g}`);
-  });
+  }
+  gunBtn.addEventListener("touchstart", toggleGun, { passive: false });
+  gunBtn.addEventListener("click", toggleGun);
 
-  // Scope toggle
-  scopeBtn.addEventListener("click", () => {
+  // Scope toggle (touch + click)
+  let lastScopeToggle = 0;
+  function toggleScope(e) {
+    if (e) e.preventDefault();
+    const now = performance.now();
+    if (now - lastScopeToggle < 220) return;
+    lastScopeToggle = now;
     state.scopeIndex = (state.scopeIndex + 1) % SCOPES.length;
-    const sc = SCOPES[state.scopeIndex];
-    camera.fov = sc.fov;
-    camera.updateProjectionMatrix();
-    scopeBtn.textContent = `SCOPE: ${sc.label}`;
-  });
+    applyScopeUI();
+    showToast(`Scope: ${SCOPES[state.scopeIndex].label}`);
+  }
+  scopeBtn.addEventListener("touchstart", toggleScope, { passive: false });
+  scopeBtn.addEventListener("click", toggleScope);
 
   // Joystick
   let stickId = null, stickCenter = { x: 0, y: 0 };
@@ -368,7 +389,7 @@
         const dy = t.clientY - lastLookY;
         lastLookX = t.clientX;
         lastLookY = t.clientY;
-        const sens = state.scopeIndex === 2 ? 0.0045 : 0.0085;
+        const sens = state.scopeIndex === 2 ? 0.004 : (state.scopeIndex === 1 ? 0.006 : 0.0085);
         state.yaw -= dx * sens;
         state.camPitch = Math.max(0.12, Math.min(0.75, state.camPitch + dy * 0.004));
       }
@@ -416,6 +437,13 @@
       if (toastTimer <= 0) toastEl.style.display = "none";
     }
 
+    // Smooth Scope FOV transition
+    const targetFov = SCOPES[state.scopeIndex].fov;
+    if (Math.abs(camera.fov - targetFov) > 0.2) {
+      camera.fov += (targetFov - camera.fov) * 0.25;
+      camera.updateProjectionMatrix();
+    }
+
     if (!state.over) {
       // Parachute drop
       if (state.dropping) {
@@ -451,21 +479,23 @@
       const aimDir = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw)).normalize();
       playerMesh.rotation.y = Math.atan2(aimDir.x, aimDir.z);
 
-      // Ground loot pickup
-      for (const p of state.pickups) {
-        if (!p.active) continue;
-        p.mesh.rotation.y += dt * 2;
-        if (Math.hypot(playerMesh.position.x - p.x, playerMesh.position.z - p.z) < 2.2) {
-          p.active = false;
-          scene.remove(p.mesh);
-          if (p.type === "MEDKIT") {
-            state.hp = Math.min(100, state.hp + 35);
-            showToast("+35 HP Medkit looted");
-          } else {
-            if (!state.inventory.includes(p.type)) state.inventory.push(p.type);
-            state.gunIndex = state.inventory.indexOf(p.type);
-            gunBtn.textContent = `GUN: ${p.type}`;
-            showToast(`Looted ${p.type}! Tap GUN to switch.`);
+      // Ground loot pickup (wider radius for easy looting)
+      if (!state.dropping) {
+        for (const p of state.pickups) {
+          if (!p.active) continue;
+          p.mesh.rotation.y += dt * 2;
+          if (Math.hypot(playerMesh.position.x - p.x, playerMesh.position.z - p.z) < 3.2) {
+            p.active = false;
+            scene.remove(p.mesh);
+            if (p.type === "MEDKIT") {
+              state.hp = Math.min(100, state.hp + 35);
+              showToast("+35 HP Medkit looted");
+            } else {
+              if (!state.inventory.includes(p.type)) state.inventory.push(p.type);
+              state.gunIndex = state.inventory.indexOf(p.type);
+              gunBtn.textContent = `GUN: ${p.type}`;
+              showToast(`Looted ${p.type}! Tap GUN to switch.`);
+            }
           }
         }
       }
@@ -587,7 +617,7 @@
     }
 
     // Camera over-shoulder third-person
-    const distBack = state.scopeIndex === 2 ? 6.5 : (state.scopeIndex === 1 ? 8.5 : 11.2);
+    const distBack = state.scopeIndex === 2 ? 6.0 : (state.scopeIndex === 1 ? 8.5 : 11.2);
     const camX = playerMesh.position.x + Math.sin(state.yaw) * distBack * Math.cos(state.camPitch);
     const camZ = playerMesh.position.z + Math.cos(state.yaw) * distBack * Math.cos(state.camPitch);
     const camY = playerMesh.position.y + 2.3 + distBack * Math.sin(state.camPitch);
